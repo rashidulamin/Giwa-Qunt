@@ -104,29 +104,58 @@ async function rpc(method,params){let last;for(const url of RPCS){try{const r=aw
 async function call(to,data){return rpc('eth_call',[{to,data},'latest'])}
 function decStr(hex){try{const off=Number(word(hex,0));const len=Number(BigInt('0x'+hex.slice(2+off*2,2+off*2+64)));const bytes=hex.slice(2+off*2+64,2+off*2+64+len*2);return new TextDecoder().decode(Uint8Array.from(bytes.match(/../g).map(h=>parseInt(h,16))))}catch(e){return ''}}
 function showErr(el,msg){el.innerHTML='<div class="err">'+msg+'</div>'}
+const shortAddr=a=>a.slice(0,6)+'…'+a.slice(-4);
+const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 async function loadMarkets(){
  $('mstatus').textContent='Loading live launches…';$('markets').innerHTML='';
  try{
   const latest=parseInt(await rpc('eth_blockNumber',[]),16);
   let logs=[];
-  for(const span of [50000,20000,5000]){try{logs=await rpc('eth_getLogs',[{address:FACTORY,topics:[TOPIC],fromBlock:'0x'+Math.max(0,latest-span).toString(16),toBlock:'latest'}]);if(logs.length)break}catch(e){}}
-  logs=logs.slice(-24).reverse();
-  $('mstatus').textContent='Live · block '+latest.toLocaleString()+' · '+logs.length+' recent launches (LaunchCreated events)';
-  for(const log of logs){
+  // GIWA RPC rejects ranges >10000 blocks ("block range greater than 10000 max")
+  for(const span of [9999,4999]){try{logs=await rpc('eth_getLogs',[{address:FACTORY,topics:[TOPIC],fromBlock:'0x'+Math.max(0,latest-span).toString(16),toBlock:'latest'}]);if(logs.length)break}catch(e){await sleepMs(1200)}}
+  // Newest first so a just-created token is the first card
+  logs.sort((a,b)=>(parseInt(b.blockNumber,16)-parseInt(a.blockNumber,16))||(parseInt(b.logIndex,16)-parseInt(a.logIndex,16)));
+  logs=logs.slice(0,24);
+  $('mstatus').textContent='Live · block '+latest.toLocaleString()+' · '+logs.length+' recent launches, newest first (LaunchCreated events)';
+  const cards=logs.map(log=>{
    const token='0x'+log.topics[1].slice(26),curve='0x'+log.topics[2].slice(26);
    const div=document.createElement('div');div.className='market';
-   div.innerHTML='<div class="sym">…</div><div class="muted">Token '+token+'<br>Curve '+curve+'</div><div class="bar"><i style="width:0%"></i></div><div class="muted">Graduation: loading…</div>';
+   div.innerHTML='<div class="sym">'+shortAddr(token)+'</div><div class="muted">Token '+token+'<br>Curve '+curve+'</div><div class="bar"><i style="width:0%"></i></div><div class="muted">Loading name + curve state…</div>';
    div.onclick=()=>{$('curve').value=curve;$('token').value=token;window.scrollTo({top:document.body.scrollHeight/3,behavior:'smooth'})};
    $('markets').appendChild(div);
-   (async()=>{try{
-     const[name,sym,res,thr,fee]=await Promise.all([call(token,SEL.name),call(token,SEL.symbol),call(curve,SEL.quoteReserve),call(curve,SEL.threshold),call(curve,SEL.feeBps)]);
-     const r=word(res,0),t=word(thr,0),pct=t>0n?Math.min(100,Number(r*10000n/t)/100):0;
-     div.querySelector('.sym').textContent=(decStr(name)||'Token')+' ('+(decStr(sym)||'?')+')';
-     div.querySelector('.bar i').style.width=pct+'%';
-     div.lastElementChild.textContent='Raised '+fmt(r)+' WETH · Graduation '+pct.toFixed(1)+'% of '+fmt(t)+' WETH · Fee '+(Number(word(fee,0))/100)+'%';
-   }catch(e){div.lastElementChild.textContent='Curve state read failed / পড়া যায়নি'}})();
+   return{token,curve,div};
+  });
+  if(!logs.length){$('mstatus').textContent='No recent launches found in scanned blocks. / সাম্প্রতিক launch পাওয়া যায়নি।';return}
+  // Enrich via batched JSON-RPC (3 requests for 24 cards), NOT 120 parallel
+  // fetches: parallel calls trip the RPC rate limit ("over rate limit",
+  // -32016) and every card failed. Per-field results: one failed read no
+  // longer wipes the whole card.
+  const calls=[];
+  for(const c of cards){calls.push({to:c.token,data:SEL.name},{to:c.token,data:SEL.symbol},{to:c.curve,data:SEL.quoteReserve},{to:c.curve,data:SEL.threshold},{to:c.curve,data:SEL.feeBps})}
+  let results=new Array(calls.length).fill(null);
+  for(let i=0;i<calls.length;i+=25){
+   const part=await rpcBatch(calls.slice(i,i+25));
+   part.forEach((r,k)=>results[i+k]=r);
+   if(i+25<calls.length)await sleepMs(500);
   }
-  if(!logs.length)$('mstatus').textContent='No recent launches found in scanned blocks. / সাম্প্রতিক launch পাওয়া যায়নি।';
+  // One gentle retry for any reads the RPC dropped (rate limit)
+  const missing=calls.map((c,i)=>results[i]?null:i).filter(i=>i!==null);
+  if(missing.length){
+   await sleepMs(1800);
+   try{const part=await rpcBatch(missing.map(i=>calls[i]));part.forEach((r,k)=>{if(r)results[missing[k]]=r})}catch(e){}
+  }
+  cards.forEach((c,idx)=>{
+   const[name,sym,res,thr,fee]=results.slice(idx*5,idx*5+5);
+   const nm=name?decStr(name):'',sy=sym?decStr(sym):'';
+   c.div.querySelector('.sym').textContent=(nm||sy)?((nm||'Token')+(sy?' ('+sy+')':'')):shortAddr(c.token);
+   if(res&&thr){
+    const r=word(res,0),t=word(thr,0),pct=t>0n?Math.min(100,Number(r*10000n/t)/100):0;
+    c.div.querySelector('.bar i').style.width=pct+'%';
+    c.div.lastElementChild.textContent='Raised '+fmt(r)+' WETH · Graduation '+pct.toFixed(1)+'% of '+fmt(t)+' WETH'+(fee?' · Fee '+(Number(word(fee,0))/100)+'%':'');
+   }else{
+    c.div.lastElementChild.textContent='Curve state unavailable right now / এখন পড়া যায়নি — Reload markets চাপুন';
+   }
+  });
  }catch(e){$('mstatus').innerHTML='';showErr($('markets'),'Markets load failed / Markets load হয়নি: '+e.message+'\nRPC: '+RPCS.join(', '))}
 }
 async function ensureWallet(){
