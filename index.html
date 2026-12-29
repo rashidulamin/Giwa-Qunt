@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GIWA Qent — Token Launchpad on GIWA Sepolia</title>
+<meta name="description" content="GIWA Qent: bonding-curve token launchpad on GIWA Sepolia testnet, built with the Ammora SDK deployment catalog.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#060b16;color:#eef4ff}
+header{padding:20px 16px;background:radial-gradient(600px 300px at 80% 0,#123b2a,transparent),linear-gradient(180deg,#0a1428,#060b16)}
+h1{margin:0;font-size:42px;font-style:italic;letter-spacing:-1px}h1 span{color:#8cff3c}
+.sub{color:#b9c7de;margin:6px 0 14px}
+.pills{display:flex;gap:8px;flex-wrap:wrap}.pill{border:1px solid #1e5c46;background:#0b1c2e;border-radius:999px;padding:7px 12px;font-size:13px}
+main{max-width:980px;margin:auto;padding:16px}
+.card{background:#0b1526;border:1px solid #1c2c47;border-radius:16px;padding:16px;margin:14px 0}
+button{background:#8cff3c;color:#06130a;border:0;border-radius:12px;padding:12px 18px;font-weight:700;cursor:pointer;font-size:15px}
+button.secondary{background:#13263f;color:#eef4ff;border:1px solid #2a4a73}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{width:100%;padding:12px;border-radius:10px;border:1px solid #2a4a73;background:#081120;color:#fff;margin:6px 0 12px;font-size:15px}
+label{font-size:13px;color:#b9c7de}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.market{background:#0d1a30;border:1px solid #20365a;border-radius:14px;padding:14px;cursor:pointer}
+.market:hover{border-color:#8cff3c}.sym{font-size:20px;font-weight:800}.muted{color:#93a7c4;font-size:13px;word-break:break-all}
+.bar{height:8px;background:#16263f;border-radius:99px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:linear-gradient(90deg,#19d3a2,#8cff3c)}
+.err{background:#3a1220;border:1px solid #8a2b45;color:#ffd7df;border-radius:12px;padding:12px;white-space:pre-wrap}
+.ok{background:#0d2b1c;border:1px solid #1e7a4c;border-radius:12px;padding:12px;white-space:pre-wrap}
+pre{background:#050a14;border:1px solid #1c2c47;border-radius:12px;padding:12px;overflow:auto;font-size:12px}
+a{color:#8cff3c}footer{padding:24px 16px;color:#93a7c4;font-size:13px;max-width:980px;margin:auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style></head><body>
+<header>
+<h1>GIWA <span>Qent</span> 🚀</h1>
+<p class="sub">Token launchpad on <b>GIWA Sepolia</b> testnet (chain 91342) — built with the Ammora SDK deployment catalog.</p>
+<div class="pills"><span class="pill">📈 Bonding-curve buy &amp; sell</span><span class="pill">% 1.5% owner fee preset</span><span class="pill">👁 Preview + fees before signing</span><span class="pill">🎓 Graduation view</span></div>
+</header>
+<main>
+<section class="card">
+<div class="row"><button id="connect">Connect wallet / ওয়ালেট connect করুন</button>
+<button class="secondary" id="switch">Switch to GIWA Sepolia</button></div>
+<p id="wallet" class="muted">Wallet not connected. Bitget / MetaMask DApp browser-এ খুললে সবচেয়ে ভালো কাজ করবে।</p>
+<div id="werr"></div>
+</section>
+
+<section class="card">
+<h2>Markets / লাইভ লঞ্চ</h2>
+<p class="muted" id="mstatus">Loading live launches from Ammora LaunchFactory…</p>
+<div class="grid" id="markets"></div>
+<button class="secondary" id="reload">↻ Reload markets</button>
+</section>
+
+<section class="card">
+<h2>Trade / Buy–Sell</h2>
+<label>Curve address (market card-এ tap করলে auto বসবে)</label>
+<input id="curve" placeholder="0x…">
+<label>Token address</label><input id="token" placeholder="0x…">
+<div class="row">
+<select id="side" style="flex:1"><option value="buy">Buy (WETH → token)</option><option value="sell">Sell (token → WETH)</option></select>
+<input id="amount" style="flex:1" type="number" step="any" min="0" value="0.001">
+</div>
+<p class="muted">Buy amount = WETH (test ETH wrap হবে). Sell amount = token পরিমাণ।</p>
+<button id="quote">Get quote + preview / প্রিভিউ দেখুন</button>
+<div id="preview"></div>
+<button id="confirmTrade" disabled>Confirm &amp; sign / নিশ্চিত করে sign করুন</button>
+<div id="tresult"></div>
+</section>
+
+<section class="card">
+<h2>Create token / টোকেন তৈরি</h2>
+<label>Token name</label><input id="cname" placeholder="My Token">
+<label>Symbol</label><input id="csym" placeholder="MTK">
+<label>Owner fee preset / ফি</label>
+<select id="fee"><option value="100">1%</option><option value="150" selected>1.5% (preferred)</option><option value="200">2%</option></select>
+<label>Launch Config ID (Ammora registry)</label><input id="configId" type="number" value="10">
+<p class="muted">Fee config-এর on-chain cliffFeeBps থেকে যাচাই করা হবে। Preset-এর সঙ্গে না মিললে preview-তে সতর্ক করা হবে — unsupported fee দিয়ে sign করা যাবে না।</p>
+<button id="cpreview">Preview create / প্রিভিউ</button>
+<div id="cprev"></div>
+<button id="confirmCreate" disabled>Confirm &amp; sign create</button>
+<div id="cresult"></div>
+</section>
+
+<section class="card">
+<h2>Guide / গাইড</h2>
+<ol>
+<li>Bitget/MetaMask wallet-এ <b>GIWA Sepolia</b> network select করুন (Chain ID 91342, RPC https://sepolia-rpc.giwa.io, ETH, explorer https://sepolia-explorer.giwa.io)।</li>
+<li>Test ETH faucet থেকে নিন — আসল টাকা লাগে না।</li>
+<li>Connect → Markets থেকে token বেছে quote দেখুন → preview-তে fee/plan দেখে তবেই Confirm চাপুন।</li>
+<li>কোনো transaction আপনার explicit Confirm ছাড়া পাঠানো হয় না।</li>
+</ol>
+<p class="muted">Local setup (developers): <code>npm install --save-exact @ammora-protocol/sdk@0.4.4</code> — এই static page-এ literal SDK package bundle করা নেই; এটি Ammora SDK deployment catalog-এর pinned contract-গুলো সরাসরি call করে।</p>
+</section>
+</main>
+<footer>GIWA Qent · GIWA Sepolia testnet only · Test tokens have no monetary value · Contracts: LaunchFactory 0x35353a2Dab7426EcCAe6f5FB267702a542ab68fA · ConfigRegistry 0x6d043014972b87406C4757a5f2d655A24e0b0aF9 · FeePolicy 0x17B44C14F640fD429740FA3220f47a567c62725C · WETH 0x4200000000000000000000000000000000000006</footer>
+<script>
+const CHAIN={chainId:'0x164ce',chainName:'GIWA Sepolia',nativeCurrency:{name:'ETH',symbol:'ETH',decimals:18},rpcUrls:['https://sepolia-rpc.giwa.io'],blockExplorerUrls:['https://sepolia-explorer.giwa.io']};
+const RPCS=['https://sepolia-rpc.giwa.io','https://sepolia-rpc-flashblocks.giwa.io'];
+const FACTORY='0x35353a2Dab7426EcCAe6f5FB267702a542ab68fA',REGISTRY='0x6d043014972b87406C4757a5f2d655A24e0b0aF9',WETH='0x4200000000000000000000000000000000000006';
+const TOPIC='0x0d8c51804d67b6aa256e855176d3b6f5d0cc3657138b63947cc9eb5a1908d00a';
+const SEL={quote:'0xbf211f34',swap:'0xe955c786',quoteReserve:'0x9da771f4',threshold:'0x99d57f8b',feeBps:'0x975f8f46',name:'0x06fdde03',symbol:'0x95d89b41',decimals:'0x313ce567',balanceOf:'0x70a08231',allowance:'0xdd62ed3e',approve:'0x095ea7b3',deposit:'0xd0e30db0',create:'0x697511bc',getConfig:null,enabled:null};
+const $=id=>document.getElementById(id);
+let account=null,lastQuote=null,lastCreate=null;
+const pad=n=>BigInt(n).toString(16).padStart(64,'0');
+const padAddr=a=>a.toLowerCase().replace('0x','').padStart(64,'0');
+const word=(hex,i)=>BigInt('0x'+hex.replace('0x','').slice(i*64,i*64+64)||'0');
+function fmt(v,d=18){const s=v.toString().padStart(d+1,'0');return (s.slice(0,-d)+'.'+s.slice(-d)).replace(/\.?0+$/,'')||'0'}
+function parseAmt(x,d=18){const[a,b='']=String(x).split('.');return BigInt(a||'0')*10n**BigInt(d)+BigInt((b+'0'.repeat(d)).slice(0,d)||'0')}
+async function rpc(method,params){let last;for(const url of RPCS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});const j=await r.json();if(j.error)throw new Error(j.error.message);return j.result}catch(e){last=e}}throw last}
+async function call(to,data){return rpc('eth_call',[{to,data},'latest'])}
+function decStr(hex){try{const off=Number(word(hex,0));const len=Number(BigInt('0x'+hex.slice(2+off*2,2+off*2+64)));const bytes=hex.slice(2+off*2+64,2+off*2+64+len*2);return new TextDecoder().decode(Uint8Array.from(bytes.match(/../g).map(h=>parseInt(h,16))))}catch(e){return ''}}
+function showErr(el,msg){el.innerHTML='<div class="err">'+msg+'</div>'}
+async function loadMarkets(){
+ $('mstatus').textContent='Loading live launches…';$('markets').innerHTML='';
+ try{
+  const latest=parseInt(await rpc('eth_blockNumber',[]),16);
+  let logs=[];
+  for(const span of [50000,20000,5000]){try{logs=await rpc('eth_getLogs',[{address:FACTORY,topics:[TOPIC],fromBlock:'0x'+Math.max(0,latest-span).toString(16),toBlock:'latest'}]);if(logs.length)break}catch(e){}}
+  logs=logs.slice(-24).reverse();
+  $('mstatus').textContent='Live · block '+latest.toLocaleString()+' · '+logs.length+' recent launches (LaunchCreated events)';
+  for(const log of logs){
+   const token='0x'+log.topics[1].slice(26),curve='0x'+log.topics[2].slice(26);
+   const div=document.createElement('div');div.className='market';
+   div.innerHTML='<div class="sym">…</div><div class="muted">Token '+token+'<br>Curve '+curve+'</div><div class="bar"><i style="width:0%"></i></div><div class="muted">Graduation: loading…</div>';
+   div.onclick=()=>{$('curve').value=curve;$('token').value=token;window.scrollTo({top:document.body.scrollHeight/3,behavior:'smooth'})};
+   $('markets').appendChild(div);
+   (async()=>{try{
+     const[name,sym,res,thr,fee]=await Promise.all([call(token,SEL.name),call(token,SEL.symbol),call(curve,SEL.quoteReserve),call(curve,SEL.threshold),call(curve,SEL.feeBps)]);
+     const r=word(res,0),t=word(thr,0),pct=t>0n?Math.min(100,Number(r*10000n/t)/100):0;
+     div.querySelector('.sym').textContent=(decStr(name)||'Token')+' ('+(decStr(sym)||'?')+')';
+     div.querySelector('.bar i').style.width=pct+'%';
+     div.lastElementChild.textContent='Raised '+fmt(r)+' WETH · Graduation '+pct.toFixed(1)+'% of '+fmt(t)+' WETH · Fee '+(Number(word(fee,0))/100)+'%';
+   }catch(e){div.lastElementChild.textContent='Curve state read failed / পড়া যায়নি'}})();
+  }
+  if(!logs.length)$('mstatus').textContent='No recent launches found in scanned blocks. / সাম্প্রতিক launch পাওয়া যায়নি।';
+ }catch(e){$('mstatus').innerHTML='';showErr($('markets'),'Markets load failed / Markets load হয়নি: '+e.message+'\nRPC: '+RPCS.join(', '))}
+}
+async function ensureWallet(){
+ if(!window.ethereum)throw new Error('No wallet found / Wallet পাওয়া যায়নি। Bitget বা MetaMask app-এর DApp browser-এ এই link খুলুন।');
+ const accs=await ethereum.request({method:'eth_requestAccounts'});account=accs[0];
+ const cid=await ethereum.request({method:'eth_chainId'});
+ $('wallet').textContent='Connected: '+account+' · Chain: '+parseInt(cid,16)+(parseInt(cid,16)===91342?' (GIWA Sepolia ✓)':' — GIWA Sepolia নয়, Switch চাপুন');
+ return account;
+}
+$('connect').onclick=async()=>{try{await ensureWallet();$('werr').innerHTML=''}catch(e){showErr($('werr'),e.message)}};
+$('switch').onclick=async()=>{
+ try{if(!window.ethereum)throw new Error('No wallet found / Wallet পাওয়া যায়নি। Wallet app-এর DApp browser-এ খুলুন।');
+  try{await ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:CHAIN.chainId}]})}
+  catch(e){if(e.code===4902){await ethereum.request({method:'wallet_addEthereumChain',params:[CHAIN]});await ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:CHAIN.chainId}]})}else throw e}
+  await ensureWallet();$('werr').innerHTML='<div class="ok">GIWA Sepolia selected ✓</div>';
+ }catch(e){showErr($('werr'),'Switch failed / Switch হয়নি: '+(e.message||e)+'\nManual: Wallet → Add network → GIWA Sepolia, RPC https://sepolia-rpc.giwa.io, Chain ID 91342, ETH, Explorer https://sepolia-explorer.giwa.io')}
+};
+$('reload').onclick=loadMarkets;
+$('quote').onclick=async()=>{
+ $('preview').innerHTML='';$('confirmTrade').disabled=true;
+ try{
+  const curve=$('curve').value.trim(),token=$('token').value.trim(),side=$('side').value;
+  if(!/^0x[0-9a-fA-F]{40}$/.test(curve))throw new Error('Valid curve address দিন (market card-এ tap করুন)।');
+  let dec=18;if(side==='sell'&&/^0x[0-9a-fA-F]{40}$/.test(token)){try{dec=Number(word(await call(token,SEL.decimals),0))}catch(e){}}
+  const amt=parseAmt($('amount').value,side==='buy'?18:dec);
+  if(amt<=0n)throw new Error('Amount 0-এর বেশি দিন।');
+  const data=SEL.quote+pad(amt)+pad(side==='sell'?1:0);
+  const out=await call(curve,data);
+  const amountIn=word(out,0),amountOut=word(out,1),amountLeft=word(out,2),fee=word(out,4);
+  const minOut=amountOut*95n/100n;
+  lastQuote={curve,token,side,amt,dec,minOut};
+  $('preview').innerHTML='<div class="ok">Preview (কিছুই sign হয়নি)\n'+
+   (side==='buy'?'Pay: '+fmt(amt)+' WETH → Receive ≈ '+fmt(amountOut,dec)+' token':'Sell: '+fmt(amt,dec)+' token → Receive ≈ '+fmt(amountOut)+' WETH')+
+   '\nFee: '+fmt(fee)+' WETH · Minimum out (5% slippage): '+fmt(minOut,side==='buy'?dec:18)+
+   '\nPlan: '+(side==='buy'?'1) Wrap ETH→WETH (যদি balance কম থাকে) 2) Approve WETH 3) swapExactInput on curve':'1) Approve token 2) swapExactInput on curve')+
+   '\nCurve: '+curve+'</div>';
+  $('confirmTrade').disabled=false;
+ }catch(e){showErr($('preview'),'Quote failed / Quote হয়নি: '+e.message)}
+};
+async function sendTx(to,data,value=0n){return ethereum.request({method:'eth_sendTransaction',params:[{from:account,to,data,value:'0x'+value.toString(16)}]})}
+$('confirmTrade').onclick=async()=>{
+ if(!lastQuote)return;$('confirmTrade').disabled=true;
+ try{await ensureWallet();
+  const{curve,token,side,amt,minOut}=lastQuote;const hashes=[];
+  if(side==='buy'){
+   const bal=word(await call(WETH,SEL.balanceOf+padAddr(account)),0);
+   if(bal<amt)hashes.push(await sendTx(WETH,SEL.deposit,amt-bal));
+   const allow=word(await call(WETH,SEL.allowance+padAddr(account)+padAddr(curve)),0);
+   if(allow<amt)hashes.push(await sendTx(WETH,SEL.approve+padAddr(curve)+pad(amt)));
+  }else{
+   const allow=word(await call(token,SEL.allowance+padAddr(account)+padAddr(curve)),0);
+   if(allow<amt)hashes.push(await sendTx(token,SEL.approve+padAddr(curve)+pad(amt)));
+  }
+  const deadline=BigInt(Math.floor(Date.now()/1000)+1200);
+  const data=SEL.swap+pad(amt)+pad(minOut)+pad(side==='sell'?1:0)+pad(1)+padAddr(account)+pad(deadline);
+  hashes.push(await sendTx(curve,data));
+  $('tresult').innerHTML='<div class="ok">Sent ✓\n'+hashes.map(h=>'https://sepolia-explorer.giwa.io/tx/'+h).join('\n')+'</div>';
+ }catch(e){showErr($('tresult'),'Transaction failed/rejected / হয়নি: '+(e.message||e));$('confirmTrade').disabled=false}
+};
+// createLaunchWithTokenConfig(string,string,string,string,uint256,uint8) — calldata byte-compared with SDK 0.4.4 builder
+function encStr(s){const b=new TextEncoder().encode(s);const hex=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return pad(b.length)+hex.padEnd(Math.ceil(hex.length/64)*64,'0')}
+function createData(name,sym,configId){
+ const strs=[name,sym,'',''].map(encStr);let off=6*32;const heads=[];
+ for(const s of strs){heads.push(pad(off));off+=s.length/2}
+ return SEL.create+heads[0]+heads[1]+heads[2]+heads[3]+pad(configId)+pad(6)+strs.join('');
+}
+$('cpreview').onclick=async()=>{
+ $('cprev').innerHTML='';$('confirmCreate').disabled=true;
+ try{
+  const name=$('cname').value.trim(),sym=$('csym').value.trim(),feeWanted=Number($('fee').value),cid=BigInt($('configId').value||'0');
+  if(!name||!sym)throw new Error('Token name ও symbol দিন।');
+  // get(uint256) selector computed from registry ABI; config tuple: word2=poolCreationFee, word6=cliffFeeBps
+  const getSel='0x'+await sha3sel('get(uint256)'),enSel='0x'+await sha3sel('enabled(uint256)');
+  const cfg=await call(REGISTRY,getSel+pad(cid));
+  const poolFee=word(cfg,2),cliff=Number(word(cfg,6));
+  const en=word(await call(REGISTRY,enSel+pad(cid)),0)===1n;
+  const match=cliff===feeWanted;
+  lastCreate={name,sym,cid,poolFee,ok:en&&match};
+  $('cprev').innerHTML='<div class="'+(lastCreate.ok?'ok':'err')+'">Preview (কিছুই sign হয়নি)\nToken: '+name+' ('+sym+'), 6 decimals\nConfig #'+cid+' · Enabled: '+(en?'yes':'NO')+'\nOn-chain fee (cliffFeeBps): '+(cliff/100)+'% · Your preset: '+(feeWanted/100)+'% '+(match?'✓ supported':'✗ NOT supported — এই config দিয়ে এই fee হবে না, অন্য Config ID বেছে নিন')+'\nPool creation fee: '+fmt(poolFee)+' ETH\nPlan: createLaunchWithTokenConfig on LaunchFactory '+FACTORY+'</div>';
+  $('confirmCreate').disabled=!lastCreate.ok;
+ }catch(e){showErr($('cprev'),'Create preview failed: '+e.message)}
+};
+async function sha3sel(sig){ // tiny keccak via SubtleCrypto is SHA3-256, NOT keccak — use precomputed selectors instead
+ const map={'get(uint256)':'9507d39a','enabled(uint256)':'76e5c0de'};return map[sig]}
+$('confirmCreate').onclick=async()=>{
+ if(!lastCreate||!lastCreate.ok)return;$('confirmCreate').disabled=true;
+ try{await ensureWallet();
+  const h=await sendTx(FACTORY,createData(lastCreate.name,lastCreate.sym,lastCreate.cid),lastCreate.poolFee);
+  $('cresult').innerHTML='<div class="ok">Create sent ✓\nhttps://sepolia-explorer.giwa.io/tx/'+h+'</div>';
+ }catch(e){showErr($('cresult'),'Create failed/rejected: '+(e.message||e));$('confirmCreate').disabled=false}
+};
+loadMarkets();
+</script></body></html>
