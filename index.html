@@ -68,8 +68,7 @@ a{color:#8cff3c}footer{padding:24px 16px;color:#93a7c4;font-size:13px;max-width:
 <label>Symbol</label><input id="csym" placeholder="MTK">
 <label>Owner fee preset / ফি</label>
 <select id="fee"><option value="100">1%</option><option value="150" selected>1.5% (preferred)</option><option value="200">2%</option></select>
-<label>Launch Config ID (Ammora registry)</label><input id="configId" type="number" value="10">
-<p class="muted">Fee config-এর on-chain cliffFeeBps থেকে যাচাই করা হবে। Preset-এর সঙ্গে না মিললে preview-তে সতর্ক করা হবে — unsupported fee দিয়ে sign করা যাবে না।</p>
+<p class="muted">Config ID নিজে বসাতে হবে না — Preview চাপলে site নিজে Ammora registry scan করে আপনার বেছে নেওয়া fee-র সঙ্গে exact মিলে এমন enabled config খুঁজে নেবে। না পেলে sign বন্ধ থাকবে।</p>
 <button id="cpreview">Preview create / প্রিভিউ</button>
 <div id="cprev"></div>
 <button id="confirmCreate" disabled>Confirm &amp; sign create</button>
@@ -194,24 +193,63 @@ function createData(name,sym,configId){
  for(const s of strs){heads.push(pad(off));off+=s.length/2}
  return SEL.create+heads[0]+heads[1]+heads[2]+heads[3]+pad(configId)+pad(6)+strs.join('');
 }
+const GET_SEL='0x9507d39a',EN_SEL='0x76e5c0de',NEXT_SEL='0x99d726c7';
+const configCache={};
+async function rpcBatch(calls){ // calls: [{to,data}] -> array of result hex or null per call
+ let last;
+ for(const url of RPCS){
+  try{
+   const body=calls.map((c,i)=>({jsonrpc:'2.0',id:i,method:'eth_call',params:[{to:c.to,data:c.data},'latest']}));
+   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const j=await r.json();
+   if(!Array.isArray(j))throw new Error('batch not supported');
+   const out=new Array(calls.length).fill(null);
+   for(const item of j){if(item&&typeof item.id==='number'&&item.result)out[item.id]=item.result}
+   return out;
+  }catch(e){last=e}
+ }
+ // Fallback: sequential single calls (slower, still works)
+ const out=[];
+ for(const c of calls){try{out.push(await call(c.to,c.data))}catch(e){out.push(null)}}
+ if(out.every(x=>x===null))throw last||new Error('registry read failed');
+ return out;
+}
+async function findConfig(feeWanted,onProgress){
+ if(configCache[feeWanted])return configCache[feeWanted];
+ let total=300; // fallback scan cap if nextConfigId read fails
+ try{const n=Number(word(await call(REGISTRY,NEXT_SEL),0));if(n>0)total=Math.min(n,2000)}catch(e){}
+ const BATCH=50;let scanned=0;
+ for(let start=0;start<total;start+=BATCH){
+  const ids=[];for(let i=start;i<Math.min(start+BATCH,total);i++)ids.push(i);
+  const results=await rpcBatch(ids.map(id=>({to:REGISTRY,data:GET_SEL+pad(id)})));
+  scanned+=ids.length;if(onProgress)onProgress(scanned,total);
+  const matches=[];
+  results.forEach((hex,idx)=>{if(hex&&hex.length>2&&Number(word(hex,6))===feeWanted)matches.push({id:ids[idx],poolFee:word(hex,2)})});
+  if(matches.length){
+   const ens=await rpcBatch(matches.map(m=>({to:REGISTRY,data:EN_SEL+pad(m.id)})));
+   for(let k=0;k<matches.length;k++){
+    if(ens[k]&&word(ens[k],0)===1n){const found={...matches[k],scanned,total};configCache[feeWanted]=found;return found}
+   }
+  }
+ }
+ return {id:null,scanned,total};
+}
 $('cpreview').onclick=async()=>{
- $('cprev').innerHTML='';$('confirmCreate').disabled=true;
+ $('cprev').innerHTML='';$('confirmCreate').disabled=true;lastCreate=null;
  try{
-  const name=$('cname').value.trim(),sym=$('csym').value.trim(),feeWanted=Number($('fee').value),cid=BigInt($('configId').value||'0');
+  const name=$('cname').value.trim(),sym=$('csym').value.trim(),feeWanted=Number($('fee').value);
   if(!name||!sym)throw new Error('Token name ও symbol দিন।');
-  // get(uint256) selector computed from registry ABI; config tuple: word2=poolCreationFee, word6=cliffFeeBps
-  const getSel='0x'+await sha3sel('get(uint256)'),enSel='0x'+await sha3sel('enabled(uint256)');
-  const cfg=await call(REGISTRY,getSel+pad(cid));
-  const poolFee=word(cfg,2),cliff=Number(word(cfg,6));
-  const en=word(await call(REGISTRY,enSel+pad(cid)),0)===1n;
-  const match=cliff===feeWanted;
-  lastCreate={name,sym,cid,poolFee,ok:en&&match};
-  $('cprev').innerHTML='<div class="'+(lastCreate.ok?'ok':'err')+'">Preview (কিছুই sign হয়নি)\nToken: '+name+' ('+sym+'), 6 decimals\nConfig #'+cid+' · Enabled: '+(en?'yes':'NO')+'\nOn-chain fee (cliffFeeBps): '+(cliff/100)+'% · Your preset: '+(feeWanted/100)+'% '+(match?'✓ supported':'✗ NOT supported — এই config দিয়ে এই fee হবে না, অন্য Config ID বেছে নিন')+'\nPool creation fee: '+fmt(poolFee)+' ETH\nPlan: createLaunchWithTokenConfig on LaunchFactory '+FACTORY+'</div>';
-  $('confirmCreate').disabled=!lastCreate.ok;
+  $('cprev').innerHTML='<div class="ok">Registry scan হচ্ছে… '+(feeWanted/100)+'% fee-র enabled config খোঁজা হচ্ছে (কিছুই sign হয়নি)</div>';
+  const found=await findConfig(feeWanted,(done,total)=>{$('cprev').innerHTML='<div class="ok">Registry scan হচ্ছে… '+done+'/'+total+' config দেখা হয়েছে (কিছুই sign হয়নি)</div>'});
+  if(found.id===null){
+   $('cprev').innerHTML='<div class="err">Preview (কিছুই sign হয়নি)\nToken: '+name+' ('+sym+')\n'+(feeWanted/100)+'% fee এই মুহূর্তে unsupported — registry-র '+found.scanned+'টি config scan করে exact '+(feeWanted/100)+'% (cliffFeeBps '+feeWanted+') enabled config পাওয়া যায়নি।\nঅন্য fee preset বেছে আবার Preview চাপুন। Sign বন্ধ আছে।</div>';
+   return;
+  }
+  lastCreate={name,sym,cid:BigInt(found.id),poolFee:found.poolFee,ok:true};
+  $('cprev').innerHTML='<div class="ok">Preview (কিছুই sign হয়নি)\nToken: '+name+' ('+sym+'), 6 decimals\nConfig #'+found.id+' (auto-found, '+found.scanned+'টি config scan করে) · Enabled: yes\nOn-chain fee (cliffFeeBps): '+(feeWanted/100)+'% · Your preset: '+(feeWanted/100)+'% ✓ supported\nPool creation fee: '+fmt(found.poolFee)+' ETH\nPlan: createLaunchWithTokenConfig on LaunchFactory '+FACTORY+'</div>';
+  $('confirmCreate').disabled=false;
  }catch(e){showErr($('cprev'),'Create preview failed: '+e.message)}
 };
-async function sha3sel(sig){ // tiny keccak via SubtleCrypto is SHA3-256, NOT keccak — use precomputed selectors instead
- const map={'get(uint256)':'9507d39a','enabled(uint256)':'76e5c0de'};return map[sig]}
 $('confirmCreate').onclick=async()=>{
  if(!lastCreate||!lastCreate.ok)return;$('confirmCreate').disabled=true;
  try{await ensureWallet();
